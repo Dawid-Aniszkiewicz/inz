@@ -1,4 +1,3 @@
-from doctest import BLANKLINE_MARKER
 
 from django.conf import settings
 from django.db import models
