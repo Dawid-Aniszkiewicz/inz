@@ -12,6 +12,17 @@
     <nav class="navbar bg-body-tertiary mb-4" aria-label="Nawigacja główna">
         <div class="container">
             <a class="navbar-brand" href="{% url 'event_list' %}">LIZAK</a>
+                <div class="ms-auto">
+                {% if user.is_authenticated %}
+                    <span class="me-2">{{ user.username }}</span>
+                    <form method="post" action="{% url 'logout' %}" class="d-inline">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">Wyloguj</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'login' %}" class="btn btn-outline-primary btn-sm">Zaloguj</a>
+                {% endif %}
+            </div>
         </div>
     </nav>
     <main id="main" class="container pb-5">
