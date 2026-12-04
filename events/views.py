@@ -1,4 +1,4 @@
-from django.db.models import Prefetch
+from django.db.models import Prefetch ,Q
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 
@@ -7,9 +7,14 @@ from .models import Comment, Event, Reply
 
 def event_list(request):
     """(WF-01)."""
+    query = request.GET.get("q", "").strip()
     events = Event.objects.filter(status=Event.Status.PUBLISHED).order_by("start_at")
-    return render(request, "events/event_list.html", {"events": events})
-
+    if query:
+        events = events.filter(Q(title__icontains=query) | Q(location__icontains=query))
+    context = {"events": events, "query": query}
+    if request.headers.get("HX-Request"):
+        return render(request, "events/event_results.html", context)
+    return render(request, "events/event_list.html", context)
 
 def event_detail(request, pk):
     """(WF-02, WF-03)."""

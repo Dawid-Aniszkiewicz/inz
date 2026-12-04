@@ -37,6 +37,7 @@ class PublicViewsTests(TestCase):
         self.assertNotContains(response, "Komentarz oczekujacy")
         self.assertContains(response, "Dziekujemy!")
         self.assertNotContains(response, "Szkic odpowiedzi")
+
     def test_dodanie_komentarza_trafia_do_moderacji(self):
         url = reverse("add_comment", args=[self.published.pk])
         response = self.client.post(url, {"author_nick": "Kasia", "content": "Kiedy start?"})
@@ -61,3 +62,25 @@ class PublicViewsTests(TestCase):
         url = reverse("add_comment", args=[self.published.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 405)
+
+    def test_wyszukiwanie_po_tytule_i_miejscu(self):
+        Event.objects.create(
+            title="Koncert jesienny", location="Aula Kortowo",
+            status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=3),
+        )
+        response = self.client.get(reverse("event_list"), {"q": "juwen"})
+        self.assertContains(response, "Juwenalia")
+        self.assertNotContains(response, "Koncert jesienny")
+
+        response = self.client.get(reverse("event_list"), {"q": "kortowo"})
+        self.assertContains(response, "Koncert jesienny")
+        self.assertNotContains(response, "Juwenalia")
+
+    def test_wyszukiwanie_nie_pokazuje_szkicow(self):
+        response = self.client.get(reverse("event_list"), {"q": "szkic"})
+        self.assertNotContains(response, "Szkic wydarzenia")
+
+    def test_htmx_dostaje_sam_fragment_listy(self):
+        response = self.client.get(reverse("event_list"), {"q": "juwen"}, headers={"HX-Request": "true"})
+        self.assertContains(response, "Juwenalia")
+        self.assertNotContains(response, "<html")
