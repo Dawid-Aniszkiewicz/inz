@@ -18,7 +18,7 @@
 </article>
 
 <section aria-labelledby="comments-heading">
-{% include "events/_comment_form.html" %}
+{% include "events/comment_form.html" %}
     <h2 id="comments-heading" class="h4 mt-4 mb-3">Komentarze ({{ comments|length }})</h2>
 
     {% for comment in comments %}
