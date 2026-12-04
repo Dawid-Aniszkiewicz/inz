@@ -45,13 +45,13 @@ def add_comment(request, pk):
         return render(request, "events/comment_form.html", {
             "event": event, "form": form, "success": True,
         })
-    return render(request, "events/comment_form.html", {"event": event, "form": CommentForm()})
+    return render(request, "events/comment_form.html", {"event": event, "form": form})
 
 @login_required
 def moderation_queue(request):
     status = request.GET.get("status", Comment.Status.PENDING)
     comments = (
-        Comment.objects.filter(status="draft")
+        Comment.objects.filter(status=status)
         .select_related("event")
         .order_by("created_at")
     )
