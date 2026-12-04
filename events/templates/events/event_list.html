@@ -1,0 +1,22 @@
+{% extends "events/base.html" %}
+
+{% block title %}Wydarzenia – LIZAK{% endblock %}
+
+{% block content %}
+<h1 class="mb-4">Wydarzenia</h1>
+
+{% for event in events %}
+    <article class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5 card-title">
+                <a href="{% url 'event_detail' event.pk %}">{{ event.title }}</a>
+            </h2>
+            <p class="card-text text-body-secondary mb-0">
+                <time datetime="{{ event.start_at|date:'c' }}">{{ event.start_at|date:"j E Y, H:i" }}</time>{% if event.location %} · {{ event.location }}{% endif %}
+            </p>
+        </div>
+    </article>
+{% empty %}
+    <p>Brak opublikowanych wydarzeń.</p>
+{% endfor %}
+{% endblock %}

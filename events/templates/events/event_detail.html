@@ -1,0 +1,44 @@
+{% extends "events/base.html" %}
+
+{% block title %}{{ event.title }} – LIZAK{% endblock %}
+
+{% block content %}
+<nav aria-label="Ścieżka nawigacji" class="mb-3">
+    <a href="{% url 'event_list' %}">&larr; Wszystkie wydarzenia</a>
+</nav>
+
+<article>
+    <h1>{{ event.title }}</h1>
+    <p class="text-body-secondary">
+        <time datetime="{{ event.start_at|date:'c' }}">{{ event.start_at|date:"j E Y, H:i" }}</time>{% if event.end_at %} – <time datetime="{{ event.end_at|date:'c' }}">{{ event.end_at|date:"j E Y, H:i" }}</time>{% endif %}{% if event.location %} · {{ event.location }}{% endif %}
+    </p>
+    {% if event.description %}
+        <div class="mb-4">{{ event.description|linebreaks }}</div>
+    {% endif %}
+</article>
+
+<section aria-labelledby="comments-heading">
+    <h2 id="comments-heading" class="h4 mt-4 mb-3">Komentarze ({{ comments|length }})</h2>
+
+    {% for comment in comments %}
+        <article class="card mb-3">
+            <div class="card-body">
+                <p class="card-subtitle mb-2 text-body-secondary">
+                    <strong>{{ comment.author_nick }}</strong> ·
+                    <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:"j E Y, H:i" }}</time>
+                </p>
+                <p class="card-text">{{ comment.content|linebreaksbr }}</p>
+
+                {% for reply in comment.published_replies %}
+                    <div class="border-start border-3 border-primary ps-3 mt-3">
+                        <p class="mb-1 small text-body-secondary"><strong>Odpowiedź organizatorów</strong></p>
+                        <p class="mb-0">{{ reply.content|linebreaksbr }}</p>
+                    </div>
+                {% endfor %}
+            </div>
+        </article>
+    {% empty %}
+        <p>Brak komentarzy.</p>
+    {% endfor %}
+</section>
+{% endblock %}
