@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-
+from django.contrib.auth import get_user_model
 from .models import Comment, Event, Reply
 
 
@@ -84,3 +84,35 @@ class PublicViewsTests(TestCase):
         response = self.client.get(reverse("event_list"), {"q": "juwen"}, headers={"HX-Request": "true"})
         self.assertContains(response, "Juwenalia")
         self.assertNotContains(response, "<html")
+
+
+
+class AuthTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="moderator", password="TajneHaslo123!")
+
+    def test_strona_logowania_sie_wyswietla(self):
+        response = self.client.get(reverse("login"))
+        self.assertContains(response, "Logowanie moderatora")
+
+    def test_zle_haslo_pokazuje_blad(self):
+        response = self.client.post(reverse("login"), {"username": "moderator", "password": "zle"})
+        self.assertContains(response, "Nieprawidłowy login lub hasło")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_poprawne_logowanie_przekierowuje_i_pokazuje_login(self):
+        response = self.client.post(
+            reverse("login"), {"username": "moderator", "password": "TajneHaslo123!"}, follow=True
+        )
+        self.assertContains(response, "Wyloguj")
+        self.assertContains(response, "moderator")
+
+    def test_haslo_jest_hashowane(self):
+        self.assertNotEqual(self.user.password, "TajneHaslo123!")
+        self.assertTrue(self.user.password.startswith("pbkdf2_sha256$"))
+
+    def test_wylogowanie_wymaga_post(self):
+        self.client.login(username="moderator", password="TajneHaslo123!")
+        self.assertEqual(self.client.get(reverse("logout")).status_code, 405)
+        self.client.post(reverse("logout"))
+        self.assertNotIn("_auth_user_id", self.client.session)
