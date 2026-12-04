@@ -1,0 +1,42 @@
+{% extends "events/base.html" %}
+
+{% block title %}Panel moderatora – LIZAK{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Moderacja komentarzy</h1>
+
+<form method="get" class="mb-4 d-flex gap-2 align-items-end">
+    <div>
+        <label for="status" class="form-label">Status</label>
+        <select id="status" name="status" class="form-select">
+            {% for value, label in statuses %}
+                <option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button type="submit" class="btn btn-outline-primary">Filtruj</button>
+</form>
+
+{% for comment in comments %}
+    <article class="card mb-3" id="comment-{{ comment.pk }}">
+        <div class="card-body">
+            <p class="small text-body-secondary mb-1">
+                <a href="{% url 'event_detail' comment.event.pk %}">{{ comment.event.title }}</a> ·
+                <strong>{{ comment.author_nick }}</strong> · {{ comment.created_at|date:"j E Y, H:i" }}
+            </p>
+            <p class="mb-3">{{ comment.content|linebreaksbr }}</p>
+                <button class="btn btn-success btn-sm"
+                    hx-post="{% url 'moderate_comment' comment.pk 'publish' %}"
+                    hx-target="#comment-{{ comment.pk }}"
+                    hx-swap="outerHTML">Opublikuj</button>
+
+                <button class="btn btn-outline-danger btn-sm"
+                    hx-post="{% url 'moderate_comment' comment.pk 'hide' %}"
+                    hx-target="#comment-{{ comment.pk }}"
+                    hx-swap="outerHTML">Ukryj</button>
+        </div>
+    </article>
+{% empty %}
+    <p>Brak komentarzy o tym statusie.</p>
+{% endfor %}
+{% endblock %}

@@ -127,5 +127,5 @@ MAILERS = {
     },
 }
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "event_list"
+LOGIN_REDIRECT_URL = "moderation_queue"
 LOGOUT_REDIRECT_URL =  "event_list"

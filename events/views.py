@@ -1,10 +1,12 @@
-from django.db.models import Prefetch ,Q
+from django.contrib.auth.decorators import login_required
+from django.db.models import Prefetch, Q
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .forms import CommentForm
 from .models import Comment, Event, Reply
-
 def event_list(request):
     """(WF-01)."""
     query = request.GET.get("q", "").strip()
@@ -44,3 +46,32 @@ def add_comment(request, pk):
             "event": event, "form": form, "success": True,
         })
     return render(request, "events/comment_form.html", {"event": event, "form": CommentForm()})
+
+@login_required
+def moderation_queue(request):
+    status = request.GET.get("status", Comment.Status.PENDING)
+    comments = (
+        Comment.objects.filter(status="draft")
+        .select_related("event")
+        .order_by("created_at")
+    )
+    return render(request, "events/moderation_queue.html", {
+        "comments": comments,
+        "status": status,
+        "statuses": Comment.Status.choices,
+    })
+
+@login_required
+@require_POST
+def moderate_comment(request, pk, action):
+    comment = get_object_or_404(Comment, pk=pk)
+    if action == "publish":
+        comment.status = Comment.Status.VISIBLE
+    elif action == "hide":
+        comment.status = "hidden"
+    else:
+        return HttpResponseBadRequest("Nieznana akcja")
+    comment.moderated_by = request.user
+    comment.moderated_at = timezone.now()
+    comment.save()
+    return HttpResponse("")
