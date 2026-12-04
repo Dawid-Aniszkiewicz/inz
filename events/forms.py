@@ -11,3 +11,7 @@ class CommentForm(forms.ModelForm):
             "author_nick":"Pseudonim Autora",
             "content":"Treść",
         }
+        widgets = {
+            "author_nick": forms.TextInput(attrs={"class": "form-control"}),
+            "content": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+        }

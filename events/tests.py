@@ -15,16 +15,16 @@ class PublicViewsTests(TestCase):
         )
         self.draft = Event.objects.create(title="Szkic wydarzenia", start_at=start)
 
-    def test_lista_pokazuje_tylko_opublikowane(self):
+    def test_tylko_opublikowane(self):
         response = self.client.get(reverse("event_list"))
         self.assertContains(response, "Juwenalia")
         self.assertNotContains(response, "Szkic wydarzenia")
 
-    def test_szkic_niedostepny_w_szczegolach(self):
+    def test_szkic_szczegoly(self):
         response = self.client.get(reverse("event_detail", args=[self.draft.pk]))
         self.assertEqual(response.status_code, 404)
 
-    def test_szczegoly_pokazuja_tylko_widoczne_komentarze_i_opublikowane_odpowiedzi(self):
+    def test_tylko_widoczne_i_opublikowane_odpowiedzi(self):
         visible = Comment.objects.create(
             event=self.published, author_nick="Ola", content="Super koncert", status=Comment.Status.VISIBLE
         )
@@ -37,3 +37,27 @@ class PublicViewsTests(TestCase):
         self.assertNotContains(response, "Komentarz oczekujacy")
         self.assertContains(response, "Dziekujemy!")
         self.assertNotContains(response, "Szkic odpowiedzi")
+    def test_dodanie_komentarza_trafia_do_moderacji(self):
+        url = reverse("add_comment", args=[self.published.pk])
+        response = self.client.post(url, {"author_nick": "Kasia", "content": "Kiedy start?"})
+        self.assertContains(response, "Dziękujemy")
+        comment = Comment.objects.get(author_nick="Kasia")
+        self.assertEqual(comment.status, Comment.Status.PENDING)
+        self.assertEqual(comment.event, self.published)
+
+    def test_pusty_komentarz_nie_zapisuje_sie(self):
+        url = reverse("add_comment", args=[self.published.pk])
+        response = self.client.post(url, {"author_nick": "", "content": ""})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_nie_mozna_komentowac_szkicu(self):
+        url = reverse("add_comment", args=[self.draft.pk])
+        response = self.client.post(url, {"author_nick": "Kasia", "content": "Test"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_formularz_nie_przyjmuje_zwyklego_wejscia(self):
+        url = reverse("add_comment", args=[self.published.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 405)

@@ -24,18 +24,18 @@ def event_detail(request, pk):
         .order_by("created_at")
         .prefetch_related(published_replies)
     )
-    return render(request, "events/event_detail.html", {"event": event, "comments": comments})
+    return render(request, "events/event_detail.html", {"event": event, "comments": comments, "form": CommentForm()})
 
 
 @require_POST
 def add_comment(request, pk):
-    event = get_object_or_404(Comment, pk=pk, status=Event.Status.PUBLISHED)
+    event = get_object_or_404(Event, pk=pk, status=Event.Status.PUBLISHED)
     form = CommentForm(request.POST)
     if form.is_valid():
         comment = form.save(commit=False)
         comment.event = event
         comment.save()
         return render(request, "events/comment_form.html", {
-            "event": event, "form": CommentForm(), "success": True,
+            "event": event, "form": form, "success": True,
         })
     return render(request, "events/comment_form.html", {"event": event, "form": CommentForm()})
