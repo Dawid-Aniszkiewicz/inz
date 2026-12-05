@@ -9,7 +9,7 @@ from .classifier import MODEL_NAME, classify
 
 
 from .forms import CommentForm
-from .models import Comment, Event, Reply , Classification
+from .models import Comment, Event, Reply , Classification , Sentiment
 
 logger = logging.getLogger(__name__)
 def event_list(request):
@@ -68,13 +68,21 @@ def moderation_queue(request):
     status = request.GET.get("status", Comment.Status.PENDING)
     comments = (
         Comment.objects.filter(status=status)
-        .select_related("event")
+        .select_related("event", "classification")
         .order_by("created_at")
     )
+    sentiment = request.GET.get("sentiment", "")
+    if sentiment:
+        comments = comments.filter(
+            Q(classification__final_label=sentiment)
+            | Q(classification__final_label__isnull=True, classification__ml_label=sentiment)
+        )
     return render(request, "events/moderation_queue.html", {
         "comments": comments,
         "status": status,
         "statuses": Comment.Status.choices,
+        "sentiment": sentiment,
+        "sentiments": Sentiment.choices,
     })
 
 @login_required
@@ -91,3 +99,19 @@ def moderate_comment(request, pk, action):
     comment.moderated_at = timezone.now()
     comment.save()
     return HttpResponse("")
+
+@login_required
+@require_POST
+def verify_label(request, pk):
+    classification = get_object_or_404(Classification, comment__pk=pk)
+    label = request.POST.get("label")
+    if label not in Sentiment.values:
+        return HttpResponseBadRequest("Nieznana etykieta")
+    classification.final_label = label
+    classification.verified_by = request.user
+    classification.verified_at = timezone.now()
+    classification.save()
+    return render(request, "events/sentiment_label.html", {
+        "comment": classification.comment,
+        "sentiments": Sentiment.choices,
+    })

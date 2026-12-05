@@ -1,0 +1,22 @@
+<div id="label-{{ comment.pk }}" class="mb-3 d-flex flex-wrap align-items-center gap-2">
+    {% with c=comment.classification %}
+        {% if c %}
+            {% with label=c.final_label|default:c.ml_label %}
+                <span class="badge {% if label == 'positive' %}text-bg-success{% elif label == 'negative' %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
+                    {% if c.final_label %}{{ c.get_final_label_display }} · zweryfikowano{% else %}{{ c.get_ml_label_display }} · pewność {{ c.ml_confidence|floatformat:2 }}{% endif %}
+                </span>
+                <form class="d-flex gap-1" hx-post="{% url 'verify_label' comment.pk %}" hx-target="#label-{{ comment.pk }}" hx-swap="outerHTML">
+                    <label class="visually-hidden" for="label-select-{{ comment.pk }}">Popraw etykietę wydźwięku</label>
+                    <select name="label" id="label-select-{{ comment.pk }}" class="form-select form-select-sm w-auto">
+                        {% for value, name in sentiments %}
+                            <option value="{{ value }}" {% if value == label %}selected{% endif %}>{{ name }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Zatwierdź etykietę</button>
+                </form>
+            {% endwith %}
+        {% else %}
+            <span class="badge text-bg-light border">Brak klasyfikacji</span>
+        {% endif %}
+    {% endwith %}
+</div>

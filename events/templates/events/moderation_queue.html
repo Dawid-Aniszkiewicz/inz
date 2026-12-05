@@ -14,6 +14,15 @@
             {% endfor %}
         </select>
     </div>
+        <div>
+        <label for="sentiment" class="form-label">Wydźwięk</label>
+        <select id="sentiment" name="sentiment" class="form-select">
+            <option value="">Wszystkie</option>
+            {% for value, label in sentiments %}
+                <option value="{{ value }}" {% if value == sentiment %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
     <button type="submit" class="btn btn-outline-primary">Filtruj</button>
 </form>
 
@@ -24,7 +33,8 @@
                 <a href="{% url 'event_detail' comment.event.pk %}">{{ comment.event.title }}</a> ·
                 <strong>{{ comment.author_nick }}</strong> · {{ comment.created_at|date:"j E Y, H:i" }}
             </p>
-            <p class="mb-3">{{ comment.content|linebreaksbr }}</p>
+            <p class="mb-2">{{ comment.content|linebreaksbr }}</p>
+            {% include "events/sentiment_label.html" %}
                 <button class="btn btn-success btn-sm"
                     hx-post="{% url 'moderate_comment' comment.pk 'publish' %}"
                     hx-target="#comment-{{ comment.pk }}"

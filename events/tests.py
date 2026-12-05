@@ -212,30 +212,30 @@ class CommentFormFeedbackTests(TestCase):
         self.assertContains(response, "Dziękujemy")
         self.assertNotContains(response, "Kiedy start?")
 
-        class ClassificationTests(TestCase):
-            def setUp(self):
-                self.event = Event.objects.create(
-                    title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
-                )
-                self.url = reverse("add_comment", args=[self.event.pk])
+class ClassificationTests(TestCase):
+    def setUp(self):
+        self.event = Event.objects.create(
+            title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+        )
+        self.url = reverse("add_comment", args=[self.event.pk])
 
-            @patch("events.views.classify", return_value=("negative", 0.961))
-            def test_nowy_komentarz_dostaje_klasyfikacje(self, mock_classify):
-                self.client.post(self.url, {"author_nick": "Ola", "content": "Kolejka była tragiczna"})
-                mock_classify.assert_called_once_with("Kolejka była tragiczna")
-                classification = Classification.objects.get(comment__author_nick="Ola")
-                self.assertEqual(classification.ml_label, "negative")
-                self.assertEqual(float(classification.ml_confidence), 0.961)
-                self.assertEqual(classification.model_version, "Voicelab/herbert-base-cased-sentiment")
-                self.assertIsNone(classification.final_label)
+    @patch("events.views.classify", return_value=("negative", 0.961))
+    def test_nowy_komentarz_dostaje_klasyfikacje(self, mock_classify):
+        self.client.post(self.url, {"author_nick": "Ola", "content": "Kolejka była tragiczna"})
+        mock_classify.assert_called_once_with("Kolejka była tragiczna")
+        classification = Classification.objects.get(comment__author_nick="Ola")
+        self.assertEqual(classification.ml_label, "negative")
+        self.assertEqual(float(classification.ml_confidence), 0.961)
+        self.assertEqual(classification.model_version, "Voicelab/herbert-base-cased-sentiment")
+        self.assertIsNone(classification.final_label)
 
-            @patch("events.views.classify", side_effect=RuntimeError("model niedostępny"))
-            def test_awaria_klasyfikatora_nie_blokuje_komentarza(self, mock_classify):
-                with self.assertLogs("events.views", level="ERROR"):
-                    response = self.client.post(self.url, {"author_nick": "Ola", "content": "Test"})
-                self.assertContains(response, "Dziękujemy")
-                self.assertTrue(Comment.objects.filter(author_nick="Ola").exists())
-                self.assertFalse(Classification.objects.exists())
+    @patch("events.views.classify", side_effect=RuntimeError("model niedostępny"))
+    def test_awaria_klasyfikatora_nie_blokuje_komentarza(self, mock_classify):
+        with self.assertLogs("events.views", level="ERROR"):
+            response = self.client.post(self.url, {"author_nick": "Ola", "content": "Test"})
+        self.assertContains(response, "Dziękujemy")
+        self.assertTrue(Comment.objects.filter(author_nick="Ola").exists())
+        self.assertFalse(Classification.objects.exists())
 
 class ClassificationTests(TestCase):
             def setUp(self):
@@ -261,3 +261,54 @@ class ClassificationTests(TestCase):
                 self.assertContains(response, "Dziękujemy")
                 self.assertTrue(Comment.objects.filter(author_nick="Ola").exists())
                 self.assertFalse(Classification.objects.exists())
+class LabelTests(TestCase):
+    def setUp(self):
+        self.moderator = get_user_model().objects.create_user(username="moderator", password="TajneHaslo123!")
+        self.event = Event.objects.create(
+            title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+        )
+        self.negative = Comment.objects.create(event=self.event, author_nick="Ola", content="Tragedia")
+        self.positive = Comment.objects.create(event=self.event, author_nick="Adam", content="Super")
+        self.unclassified = Comment.objects.create(event=self.event, author_nick="Ewa", content="Pytanie")
+        self.c_neg = Classification.objects.create(
+            comment=self.negative, ml_label="negative", ml_confidence="0.961", model_version="test"
+        )
+        Classification.objects.create(comment=self.positive, ml_label="positive", ml_confidence="0.990", model_version="test")
+        self.client.login(username="moderator", password="TajneHaslo123!")
+
+    def test_panel_pokazuje_etykiete_i_pewnosc(self):
+        response = self.client.get(reverse("moderation_queue"))
+        self.assertContains(response, "Negatywny · pewność 0,96")
+        self.assertContains(response, "Brak klasyfikacji")
+
+    def test_filtr_wydzwieku(self):
+        response = self.client.get(reverse("moderation_queue"), {"sentiment": "negative"})
+        self.assertContains(response, "Tragedia")
+        self.assertNotContains(response, "Super")
+        self.assertNotContains(response, "Pytanie")
+
+    def test_korekta_etykiety_zapisuje_moderatora(self):
+        response = self.client.post(reverse("verify_label", args=[self.negative.pk]), {"label": "neutral"})
+        self.assertContains(response, "zweryfikowano")
+        self.c_neg.refresh_from_db()
+        self.assertEqual(self.c_neg.final_label, "neutral")
+        self.assertEqual(self.c_neg.ml_label, "negative")
+        self.assertEqual(self.c_neg.verified_by, self.moderator)
+        self.assertIsNotNone(self.c_neg.verified_at)
+
+    def test_filtr_uwzglednia_korekte(self):
+        self.client.post(reverse("verify_label", args=[self.negative.pk]), {"label": "neutral"})
+        response = self.client.get(reverse("moderation_queue"), {"sentiment": "neutral"})
+        self.assertContains(response, "Tragedia")
+        response = self.client.get(reverse("moderation_queue"), {"sentiment": "negative"})
+        self.assertNotContains(response, "Tragedia")
+
+    def test_nieznana_etykieta(self):
+        response = self.client.post(reverse("verify_label", args=[self.negative.pk]), {"label": "zla"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_korekta_wymaga_logowania(self):
+        self.client.logout()
+        self.client.post(reverse("verify_label", args=[self.negative.pk]), {"label": "neutral"})
+        self.c_neg.refresh_from_db()
+        self.assertIsNone(self.c_neg.final_label)

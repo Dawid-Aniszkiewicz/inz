@@ -10,4 +10,6 @@ urlpatterns = [
 
     path("panel/", views.moderation_queue, name="moderation_queue"),
     path("panel/komentarze/<int:pk>/<str:action>/", views.moderate_comment, name="moderate_comment"),
+
+    path("panel/etykiety/<int:pk>/", views.verify_label, name="verify_label"),
 ]
