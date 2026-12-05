@@ -43,7 +43,7 @@ def add_comment(request, pk):
         comment.event = event
         comment.save()
         return render(request, "events/comment_form.html", {
-            "event": event, "form": form, "success": True,
+            "event": event, "form": CommentForm(), "success": True,
         })
     return render(request, "events/comment_form.html", {"event": event, "form": form})
 

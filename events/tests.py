@@ -1,5 +1,5 @@
 from datetime import timedelta
-
+import re
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -116,3 +116,92 @@ class AuthTests(TestCase):
         self.assertEqual(self.client.get(reverse("logout")).status_code, 405)
         self.client.post(reverse("logout"))
         self.assertNotIn("_auth_user_id", self.client.session)
+
+class ModerationTests(TestCase):
+    def setUp(self):
+        self.moderator = get_user_model().objects.create_user(username="moderator", password="TajneHaslo123!")
+        self.event = Event.objects.create(
+            title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+        )
+        self.pending = Comment.objects.create(event=self.event, author_nick="Ola", content="Kiedy start?")
+        self.visible = Comment.objects.create(
+            event=self.event, author_nick="Adam", content="Super!", status=Comment.Status.VISIBLE
+        )
+
+    def login(self):
+        self.client.login(username="moderator", password="TajneHaslo123!")
+
+    def test_panel_wymaga_logowania(self):
+        response = self.client.get(reverse("moderation_queue"))
+        self.assertRedirects(response, f"{reverse('login')}?next={reverse('moderation_queue')}")
+
+    def test_panel_domyslnie_pokazuje_oczekujace(self):
+        self.login()
+        response = self.client.get(reverse("moderation_queue"))
+        self.assertContains(response, "Kiedy start?")
+        self.assertNotContains(response, "Super!")
+
+    def test_filtr_statusu(self):
+        self.login()
+        response = self.client.get(reverse("moderation_queue"), {"status": Comment.Status.VISIBLE})
+        self.assertContains(response, "Super!")
+        self.assertNotContains(response, "Kiedy start?")
+
+    def test_publikacja_zapisuje_moderatora_i_czas(self):
+        self.login()
+        response = self.client.post(reverse("moderate_comment", args=[self.pending.pk, "publish"]))
+        self.assertEqual(response.status_code, 200)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Comment.Status.VISIBLE)
+        self.assertEqual(self.pending.moderated_by, self.moderator)
+        self.assertIsNotNone(self.pending.moderated_at)
+        page = self.client.get(reverse("event_detail", args=[self.event.pk]))
+        self.assertContains(page, "Kiedy start?")
+
+    def test_ukrycie_komentarza(self):
+        self.login()
+        self.client.post(reverse("moderate_comment", args=[self.visible.pk, "hide"]))
+        self.visible.refresh_from_db()
+        self.assertEqual(self.visible.status, Comment.Status.HIDDEN)
+        page = self.client.get(reverse("event_detail", args=[self.event.pk]))
+        self.assertNotContains(page, "Super!")
+
+    def test_nieznana_akcja(self):
+        self.login()
+        response = self.client.post(reverse("moderate_comment", args=[self.pending.pk, "usun"]))
+        self.assertEqual(response.status_code, 400)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Comment.Status.PENDING)
+
+    def test_niezalogowany_nie_moze_moderowac(self):
+        self.client.post(reverse("moderate_comment", args=[self.pending.pk, "publish"]))
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.status, Comment.Status.PENDING)
+
+    def test_moderacja_wymaga_post(self):
+        self.login()
+        response = self.client.get(reverse("moderate_comment", args=[self.pending.pk, "publish"]))
+        self.assertEqual(response.status_code, 405)
+
+    def test_strona_ma_prawdziwy_token_csrf_dla_htmx(self):
+        self.login()
+        html = self.client.get(reverse("moderation_queue")).content.decode()
+        self.assertRegex(html, r'"X-CSRFToken": "[A-Za-z0-9]{32,}"')
+
+
+class CommentFormFeedbackTests(TestCase):
+    def setUp(self):
+        self.event = Event.objects.create(
+            title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+        )
+        self.url = reverse("add_comment", args=[self.event.pk])
+
+    def test_bledny_formularz_pokazuje_komunikat_i_zachowuje_tekst(self):
+        response = self.client.post(self.url, {"author_nick": "", "content": "Moja treść"})
+        self.assertContains(response, "To pole jest wymagane")
+        self.assertContains(response, "Moja treść")
+
+    def test_po_sukcesie_formularz_jest_pusty(self):
+        response = self.client.post(self.url, {"author_nick": "Kasia", "content": "Kiedy start?"})
+        self.assertContains(response, "Dziękujemy")
+        self.assertNotContains(response, "Kiedy start?")
