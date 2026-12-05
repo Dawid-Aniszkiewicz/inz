@@ -4,9 +4,14 @@ from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+import logging
+from .classifier import MODEL_NAME, classify
+
 
 from .forms import CommentForm
-from .models import Comment, Event, Reply
+from .models import Comment, Event, Reply , Classification
+
+logger = logging.getLogger(__name__)
 def event_list(request):
     """(WF-01)."""
     query = request.GET.get("q", "").strip()
@@ -42,10 +47,21 @@ def add_comment(request, pk):
         comment = form.save(commit=False)
         comment.event = event
         comment.save()
+        try:
+            label, confidence = classify(comment.content)
+            Classification.objects.create(
+                comment=comment,
+                ml_label=label,
+                ml_confidence=confidence,
+                model_version=MODEL_NAME,
+            )
+        except Exception:
+            logger.exception("Nie udało się sklasyfikować komentarza %s", comment.pk)
         return render(request, "events/comment_form.html", {
             "event": event, "form": CommentForm(), "success": True,
         })
     return render(request, "events/comment_form.html", {"event": event, "form": form})
+
 
 @login_required
 def moderation_queue(request):

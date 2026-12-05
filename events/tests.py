@@ -4,11 +4,14 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
-from .models import Comment, Event, Reply
-
+from .models import Comment, Event, Reply , Classification
+from unittest.mock import patch
 
 class PublicViewsTests(TestCase):
     def setUp(self):
+        patcher = patch("events.views.classify", return_value=("neutral", 0.9))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         start = timezone.now() + timedelta(days=7)
         self.published = Event.objects.create(
             title="Juwenalia", status=Event.Status.PUBLISHED, start_at=start
@@ -191,6 +194,9 @@ class ModerationTests(TestCase):
 
 class CommentFormFeedbackTests(TestCase):
     def setUp(self):
+        patcher = patch("events.views.classify", return_value=("neutral", 0.9))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.event = Event.objects.create(
             title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
         )
@@ -205,3 +211,53 @@ class CommentFormFeedbackTests(TestCase):
         response = self.client.post(self.url, {"author_nick": "Kasia", "content": "Kiedy start?"})
         self.assertContains(response, "Dziękujemy")
         self.assertNotContains(response, "Kiedy start?")
+
+        class ClassificationTests(TestCase):
+            def setUp(self):
+                self.event = Event.objects.create(
+                    title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+                )
+                self.url = reverse("add_comment", args=[self.event.pk])
+
+            @patch("events.views.classify", return_value=("negative", 0.961))
+            def test_nowy_komentarz_dostaje_klasyfikacje(self, mock_classify):
+                self.client.post(self.url, {"author_nick": "Ola", "content": "Kolejka była tragiczna"})
+                mock_classify.assert_called_once_with("Kolejka była tragiczna")
+                classification = Classification.objects.get(comment__author_nick="Ola")
+                self.assertEqual(classification.ml_label, "negative")
+                self.assertEqual(float(classification.ml_confidence), 0.961)
+                self.assertEqual(classification.model_version, "Voicelab/herbert-base-cased-sentiment")
+                self.assertIsNone(classification.final_label)
+
+            @patch("events.views.classify", side_effect=RuntimeError("model niedostępny"))
+            def test_awaria_klasyfikatora_nie_blokuje_komentarza(self, mock_classify):
+                with self.assertLogs("events.views", level="ERROR"):
+                    response = self.client.post(self.url, {"author_nick": "Ola", "content": "Test"})
+                self.assertContains(response, "Dziękujemy")
+                self.assertTrue(Comment.objects.filter(author_nick="Ola").exists())
+                self.assertFalse(Classification.objects.exists())
+
+class ClassificationTests(TestCase):
+            def setUp(self):
+                self.event = Event.objects.create(
+                    title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+                )
+                self.url = reverse("add_comment", args=[self.event.pk])
+
+            @patch("events.views.classify", return_value=("negative", 0.961))
+            def test_nowy_komentarz_dostaje_klasyfikacje(self, mock_classify):
+                self.client.post(self.url, {"author_nick": "Ola", "content": "Kolejka była tragiczna"})
+                mock_classify.assert_called_once_with("Kolejka była tragiczna")
+                classification = Classification.objects.get(comment__author_nick="Ola")
+                self.assertEqual(classification.ml_label, "negative")
+                self.assertEqual(float(classification.ml_confidence), 0.961)
+                self.assertEqual(classification.model_version, "Voicelab/herbert-base-cased-sentiment")
+                self.assertIsNone(classification.final_label)
+
+            @patch("events.views.classify", side_effect=RuntimeError("model niedostępny"))
+            def test_awaria_klasyfikatora_nie_blokuje_komentarza(self, mock_classify):
+                with self.assertLogs("events.views", level="ERROR"):
+                    response = self.client.post(self.url, {"author_nick": "Ola", "content": "Test"})
+                self.assertContains(response, "Dziękujemy")
+                self.assertTrue(Comment.objects.filter(author_nick="Ola").exists())
+                self.assertFalse(Classification.objects.exists())
