@@ -35,6 +35,7 @@
             </p>
             <p class="mb-2">{{ comment.content|linebreaksbr }}</p>
             {% include "events/sentiment_label.html" %}
+            {% include "events/reply_form.html" with reply=comment.drafts.0 %}
                 <button class="btn btn-success btn-sm"
                     hx-post="{% url 'moderate_comment' comment.pk 'publish' %}"
                     hx-target="#comment-{{ comment.pk }}"

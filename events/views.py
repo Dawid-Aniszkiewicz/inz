@@ -8,7 +8,7 @@ import logging
 from .classifier import MODEL_NAME, classify
 
 
-from .forms import CommentForm
+from .forms import CommentForm, ReplyForm
 from .models import Comment, Event, Reply , Classification , Sentiment
 
 logger = logging.getLogger(__name__)
@@ -66,10 +66,16 @@ def add_comment(request, pk):
 @login_required
 def moderation_queue(request):
     status = request.GET.get("status", Comment.Status.PENDING)
+    drafts = Prefetch(
+        "replies",
+        queryset=Reply.objects.filter(status=Reply.Status.DRAFT).order_by("created_at"),
+        to_attr="drafts",
+    )
     comments = (
         Comment.objects.filter(status=status)
         .select_related("event", "classification")
         .order_by("created_at")
+        .prefetch_related(drafts)
     )
     sentiment = request.GET.get("sentiment", "")
     if sentiment:
@@ -83,6 +89,7 @@ def moderation_queue(request):
         "statuses": Comment.Status.choices,
         "sentiment": sentiment,
         "sentiments": Sentiment.choices,
+        "form": ReplyForm(),
     })
 
 @login_required
@@ -102,16 +109,41 @@ def moderate_comment(request, pk, action):
 
 @login_required
 @require_POST
-def verify_label(request, pk):
-    classification = get_object_or_404(Classification, comment__pk=pk)
-    label = request.POST.get("label")
+def verify_label(request , pk):
+    classification = get_object_or_404(Classification, comment__pk= pk)
+    label =request.POST.get("label")
     if label not in Sentiment.values:
         return HttpResponseBadRequest("Nieznana etykieta")
-    classification.final_label = label
+    classification.final_label =label
     classification.verified_by = request.user
-    classification.verified_at = timezone.now()
+    classification.verified_at =timezone.now()
     classification.save()
     return render(request, "events/sentiment_label.html", {
         "comment": classification.comment,
         "sentiments": Sentiment.choices,
     })
+
+@login_required
+@require_POST
+def create_reply(request, pk):
+    comment = get_object_or_404(Comment, pk=pk)
+    form = ReplyForm(request.POST)
+    if form.is_valid():
+        reply = form.save(commit=False)
+        reply.comment = comment
+        reply.author = request.user
+        reply.save()
+        return render(request, "events/reply_form.html", {
+            "reply": reply, "form": form, "success": True,
+        })
+    return render(request,"events/reply_form.html",{"comment": comment, "form": form})
+
+@login_required
+@require_POST
+def publish_reply(request, pk):
+    reply = get_object_or_404(Reply, pk=pk)
+    reply.status = Reply.Status.PUBLISHED
+    reply.published_at = timezone.now()
+    reply.save()
+    return render(request,"events/reply_form.html",{"comment": reply.comment, "reply": reply})
+

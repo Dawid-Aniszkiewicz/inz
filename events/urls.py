@@ -12,4 +12,8 @@ urlpatterns = [
     path("panel/komentarze/<int:pk>/<str:action>/", views.moderate_comment, name="moderate_comment"),
 
     path("panel/etykiety/<int:pk>/", views.verify_label, name="verify_label"),
+
+    path("panel/komentarze/odpowiedzi/<int:pk>/", views.create_reply, name="create_reply"),
+
+    path("panel/komentarze/odpowiedzi/<int:pk>/publikuj/", views.publish_reply, name="publish_reply"),
 ]
