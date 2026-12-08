@@ -312,3 +312,66 @@ class LabelTests(TestCase):
         self.client.post(reverse("verify_label", args=[self.negative.pk]), {"label": "neutral"})
         self.c_neg.refresh_from_db()
         self.assertIsNone(self.c_neg.final_label)
+
+    class ReplyTests(TestCase):
+        def setUp(self):
+            self.moderator = get_user_model().objects.create_user(username="moderator", password="TajneHaslo123!")
+            self.event = Event.objects.create(
+                title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+            )
+            self.comment = Comment.objects.create(
+                event=self.event, author_nick="Ola", content="Kiedy start?", status=Comment.Status.VISIBLE
+            )
+            self.client.login(username="moderator", password="TajneHaslo123!")
+
+        def test_utworzenie_szkicu(self):
+            response = self.client.post(reverse("create_reply", args=[self.comment.pk]), {"content": "O 18:00."})
+            self.assertContains(response, "Szkic")
+            self.assertContains(response, f'id="reply-{self.comment.pk}"')
+            reply = Reply.objects.get(comment=self.comment)
+            self.assertEqual(reply.status, Reply.Status.DRAFT)
+            self.assertEqual(reply.author, self.moderator)
+            self.assertEqual(reply.content, "O 18:00.")
+
+        def test_szkic_niewidoczny_publicznie(self):
+            Reply.objects.create(comment=self.comment, author=self.moderator, content="Tajny szkic")
+            page = self.client.get(reverse("event_detail", args=[self.event.pk]))
+            self.assertNotContains(page, "Tajny szkic")
+
+        def test_publikacja_odpowiedzi(self):
+            reply = Reply.objects.create(comment=self.comment, author=self.moderator, content="O 18:00.")
+            response = self.client.post(reverse("publish_reply", args=[reply.pk]))
+            self.assertContains(response, "Opublikowana")
+            reply.refresh_from_db()
+            self.assertEqual(reply.status, Reply.Status.PUBLISHED)
+            self.assertIsNotNone(reply.published_at)
+            page = self.client.get(reverse("event_detail", args=[self.event.pk]))
+            self.assertContains(page, "O 18:00.")
+
+        def test_pusta_odpowiedz_nie_zapisuje_sie(self):
+            response = self.client.post(reverse("create_reply", args=[self.comment.pk]), {"content": ""})
+            self.assertContains(response, "To pole jest wymagane")
+            self.assertFalse(Reply.objects.exists())
+
+        def test_panel_pokazuje_szkic_i_formularz(self):
+            other = Comment.objects.create(event=self.event, author_nick="Adam", content="Bez odpowiedzi")
+            Reply.objects.create(comment=self.comment, author=self.moderator, content="Mój szkic")
+            response = self.client.get(reverse("moderation_queue"), {"status": Comment.Status.VISIBLE})
+            self.assertContains(response, "Mój szkic")
+            response = self.client.get(reverse("moderation_queue"))
+            self.assertContains(response, f'id="reply-{other.pk}"')
+            self.assertContains(response, "Zapisz szkic")
+
+        def test_niezalogowany_nie_moze_odpowiadac(self):
+            self.client.logout()
+            self.client.post(reverse("create_reply", args=[self.comment.pk]), {"content": "Hack"})
+            self.assertFalse(Reply.objects.exists())
+            reply = Reply.objects.create(comment=self.comment, author=self.moderator, content="Szkic")
+            self.client.post(reverse("publish_reply", args=[reply.pk]))
+            reply.refresh_from_db()
+            self.assertEqual(reply.status, Reply.Status.DRAFT)
+
+        def test_odpowiedzi_wymagaja_post(self):
+            reply = Reply.objects.create(comment=self.comment, author=self.moderator, content="Szkic")
+            self.assertEqual(self.client.get(reverse("create_reply", args=[self.comment.pk])).status_code, 405)
+            self.assertEqual(self.client.get(reverse("publish_reply", args=[reply.pk])).status_code, 405)

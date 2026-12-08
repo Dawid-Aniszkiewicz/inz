@@ -134,7 +134,7 @@ def create_reply(request, pk):
         reply.author = request.user
         reply.save()
         return render(request, "events/reply_form.html", {
-            "reply": reply, "form": form, "success": True,
+            "comment": comment,"reply":reply,"form": form, "success": True,
         })
     return render(request,"events/reply_form.html",{"comment": comment, "form": form})
 
