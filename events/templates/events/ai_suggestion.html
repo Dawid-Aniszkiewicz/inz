@@ -1,0 +1,14 @@
+<div id="ai-{{ reply.pk}}" class="mt-2 d-flex flex-wrap align-items-center gap-2">
+{% if error %}
+    <div class="alert alert-warning py-2" role="alert">
+    {{ error }}
+    </div>
+    {% elif suggestion %}
+    <div class="border rounded p-2 bg-body-tertiary">
+        <p class="small text-body-secondary mb-1">Propozycja asystenta AI</p>
+        <button class="btn btn-success btn-sm" hx-post="{% url 'accept_suggestion' suggestion.pk %}" hx-target="#reply-{{ reply.comment.pk }}" hx-swap="outerHTML">Przyjmij</button>
+        <button class="btn btn-outline-secondary btn-sm" hx-post="{% url 'reject_suggestion' suggestion.pk %}" hx-target="#ai-{{ reply.pk }}" hx-swap="outerHTML">Odrzuć</button>
+        <p class="mb-2">{{ suggestion.suggested_text|linebreaksbr }}</p>
+    </div>
+{% endif %}
+</div>

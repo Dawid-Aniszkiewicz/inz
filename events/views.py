@@ -1,6 +1,6 @@
 from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Q
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -9,7 +9,7 @@ from .classifier import MODEL_NAME, classify
 
 
 from .forms import CommentForm, ReplyForm
-from .models import Comment, Event, Reply , Classification , Sentiment
+from .models import Comment, Event, Reply, Classification, Sentiment, LLMSuggestion
 
 logger = logging.getLogger(__name__)
 def event_list(request):
@@ -146,4 +146,54 @@ def publish_reply(request, pk):
     reply.published_at = timezone.now()
     reply.save()
     return render(request,"events/reply_form.html",{"comment": reply.comment, "reply": reply})
+
+from .models import LLMSuggestion , PromptTemplate
+from .llm import suggest_reply
+from django.conf import settings
+
+@login_required
+@require_POST
+def suggest_ai_reply(request, pk):
+    reply = get_object_or_404(Reply, pk=pk)
+    template = PromptTemplate.objects.filter(name = "ton" ,is_active = True,).order_by("-version").first()
+    suggestion = None
+    error= None
+    try:
+        suggested = suggest_reply(reply.content, template.template_text)
+        suggestion = LLMSuggestion.objects.create(
+            template = template,
+            reply=reply,
+            moderator=request.user,
+            original_text=reply.content,
+            suggested_text=suggested,
+            model_name=settings.GEMINI_MODEL_NAME,
+        )
+    except Exception:
+        logger.exception(reply.pk)
+        error = "Asystent AI jest chwilowo niedostępny. Spróbuj ponownie później."
+
+    return render(request, "events/ai_suggestion.html", {"reply": reply, "suggestion": suggestion, "error": error})
+
+
+@login_required
+@require_POST
+def accept_suggestion(request, pk):
+    suggestion = get_object_or_404(LLMSuggestion, pk=pk)
+    reply = suggestion.reply
+    reply.content = suggestion.suggested_text
+    suggestion.accepted = True
+    suggestion.save()
+    reply.save()
+    return (render(request,"events/reply_form.html",{"comment": reply.comment, "reply": reply}))
+
+@login_required
+@require_POST
+def reject_suggestion(request, pk):
+    suggestion = get_object_or_404(LLMSuggestion, pk=pk)
+    suggestion.accepted = False
+    suggestion.save()
+    return HttpResponse("")
+
+
+
 

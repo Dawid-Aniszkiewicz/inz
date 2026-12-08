@@ -16,4 +16,10 @@ urlpatterns = [
     path("panel/komentarze/odpowiedzi/<int:pk>/", views.create_reply, name="create_reply"),
 
     path("panel/komentarze/odpowiedzi/<int:pk>/publikuj/", views.publish_reply, name="publish_reply"),
+
+    path("panel/komentarze/odpowiedzi/<int:pk>/ai/", views.suggest_ai_reply, name="suggest_ai_reply"),
+
+    path("panel/sugestie/<int:pk>/przyjmij/", views.accept_suggestion, name="accept_suggestion"),
+
+    path("panel/sugestie/<int:pk>/odrzuc/", views.reject_suggestion, name="reject_suggestion"),
 ]

@@ -1,4 +1,4 @@
-<div id="reply-{{ comment.pk}}" class="mb-3 d-flex flex-wrap align-items-center gap-2">
+<div id="reply-{{ comment.pk}}" class="mb-3">
 {% if reply %}
     {% if reply.status == "published" %}
         <span class="badge text-bg-success">Opublikowana</span>
@@ -8,6 +8,8 @@
         <p>{{ reply.content|linebreaksbr }}</p>
         <button class="btn btn-success btn-sm" hx-post="{% url 'publish_reply' reply.pk %}" hx-target="#reply-{{ comment.pk }}"
                 hx-swap="outerHTML">Opublikuj odpowiedź</button>
+        <button class="btn btn-outline-secondary btn-sm" hx-post="{% url 'suggest_ai_reply' reply.pk %}" hx-target = "#ai-{{ reply.pk }}" hx-disabled-elt="this" hx-swap="outerHTML">Popraw z AI</button>
+        <div id="ai-{{ reply.pk }}"></div>
     {% endif %}
 {% else %}
     <form hx-post="{% url 'create_reply' comment.pk  %}" hx-target="#reply-{{comment.pk}}" hx-swap="outerHTML">
