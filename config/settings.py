@@ -132,6 +132,6 @@ LOGIN_REDIRECT_URL = "moderation_queue"
 LOGOUT_REDIRECT_URL =  "event_list"
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODEL_NAME = "gemini-3.5-flash-lite"
 
 
