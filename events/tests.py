@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
-from .models import Comment, Event, Reply , Classification
+from .models import Comment, Event, Reply, Classification, LLMSuggestion , PromptTemplate
 from unittest.mock import patch
 
 class PublicViewsTests(TestCase):
@@ -352,3 +352,98 @@ class LabelTests(TestCase):
             reply = Reply.objects.create(comment=self.comment, author=self.moderator, content="Szkic")
             self.assertEqual(self.client.get(reverse("create_reply", args=[self.comment.pk])).status_code, 405)
             self.assertEqual(self.client.get(reverse("publish_reply", args=[reply.pk])).status_code, 405)
+class GeminiTests(TestCase):
+    def setUp(self):
+        self.moderator = get_user_model().objects.create_user(username="moderator", password="TajneHaslo123!")
+        self.event = Event.objects.create(
+            title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+        )
+        self.comment = Comment.objects.create(
+            event=self.event, author_nick="Ola", content="Kiedy start?", status=Comment.Status.VISIBLE
+        )
+        self.reply = Reply.objects.create(comment=self.comment, author=self.moderator, content="no bedzie o 18")
+        self.template = PromptTemplate.objects.create(name="ton", version=1, template_text="Popraw: {tekst}")
+        self.client.login(username="moderator", password="TajneHaslo123!")
+
+    @patch("events.views.suggest_reply", return_value="Wydarzenie rozpocznie się o 18:00.")
+    def test_sugestia_zapisuje_sie_i_wyswietla(self, mock_suggest):
+        response = self.client.post(reverse("suggest_ai_reply", args=[self.reply.pk]))
+        self.assertContains(response, "Wydarzenie rozpocznie się o 18:00.")
+        mock_suggest.assert_called_once_with("no bedzie o 18", "Popraw: {tekst}")
+        suggestion = LLMSuggestion.objects.get()
+        self.assertEqual(suggestion.reply, self.reply)
+        self.assertEqual(suggestion.template, self.template)
+        self.assertEqual(suggestion.moderator, self.moderator)
+        self.assertEqual(suggestion.original_text, "no bedzie o 18")
+        self.assertIsNone(suggestion.accepted)
+        self.reply.refresh_from_db()
+        self.assertEqual(self.reply.content, "no bedzie o 18")
+
+    @patch("events.views.suggest_reply", return_value="Nowa wersja")
+    def test_uzywa_najnowszej_aktywnej_wersji_szablonu(self, mock_suggest):
+        PromptTemplate.objects.create(name="ton", version=2, template_text="Wersja 2: {tekst}")
+        PromptTemplate.objects.create(name="ton", version=3, template_text="Wersja 3: {tekst}", is_active=False)
+        self.client.post(reverse("suggest_ai_reply", args=[self.reply.pk]))
+        mock_suggest.assert_called_once_with("no bedzie o 18", "Wersja 2: {tekst}")
+
+    @patch("events.views.suggest_reply", side_effect=RuntimeError("503 UNAVAILABLE"))
+    def test_awaria_gemini_pokazuje_komunikat(self, mock_suggest):
+        with self.assertLogs("events.views", level="ERROR"):
+            response = self.client.post(reverse("suggest_ai_reply", args=[self.reply.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Asystent AI jest chwilowo niedostępny")
+        self.assertFalse(LLMSuggestion.objects.exists())
+
+    def test_przyjecie_sugestii_podmienia_szkic(self):
+        suggestion = LLMSuggestion.objects.create(
+            template=self.template, reply=self.reply, moderator=self.moderator,
+            original_text="no bedzie o 18", suggested_text="Zaczynamy o 18:00.", model_name="test",
+        )
+        response = self.client.post(reverse("accept_suggestion", args=[suggestion.pk]))
+        self.assertContains(response, "Zaczynamy o 18:00.")
+        self.reply.refresh_from_db()
+        suggestion.refresh_from_db()
+        self.assertEqual(self.reply.content, "Zaczynamy o 18:00.")
+        self.assertEqual(self.reply.status, Reply.Status.DRAFT)
+        self.assertTrue(suggestion.accepted)
+
+    def test_odrzucenie_sugestii_nie_zmienia_szkicu(self):
+        suggestion = LLMSuggestion.objects.create(
+            template=self.template, reply=self.reply, moderator=self.moderator,
+            original_text="no bedzie o 18", suggested_text="Zaczynamy o 18:00.", model_name="test",
+        )
+        self.client.post(reverse("reject_suggestion", args=[suggestion.pk]))
+        self.reply.refresh_from_db()
+        suggestion.refresh_from_db()
+        self.assertEqual(self.reply.content, "no bedzie o 18")
+        self.assertFalse(suggestion.accepted)
+
+    @patch("events.views.suggest_reply", return_value="x")
+    def test_niezalogowany_nie_ma_dostepu_do_ai(self, mock_suggest):
+        self.client.logout()
+        self.client.post(reverse("suggest_ai_reply", args=[self.reply.pk]))
+        mock_suggest.assert_not_called()
+        self.assertFalse(LLMSuggestion.objects.exists())
+
+    def test_panel_pokazuje_przycisk_ai_przy_szkicu(self):
+        response = self.client.get(reverse("moderation_queue"), {"status": Comment.Status.VISIBLE})
+        self.assertContains(response, "Popraw z AI")
+        self.assertContains(response, f'id="ai-{self.reply.pk}"')
+
+
+class LlmModuleTests(TestCase):
+    @patch("events.llm._client")
+    def test_wstawia_szkic_do_szablonu(self, mock_client):
+        mock_client.return_value.models.generate_content.return_value.text = "  Poprawiony tekst.  "
+        from .llm import suggest_reply
+        with self.settings(GEMINI_API_KEY="testowy"):
+            result = suggest_reply("szkic", "Popraw: {tekst}")
+        self.assertEqual(result, "Poprawiony tekst.")
+        kwargs = mock_client.return_value.models.generate_content.call_args.kwargs
+        self.assertEqual(kwargs["contents"], "Popraw: szkic")
+
+    def test_brak_klucza_daje_czytelny_blad(self):
+        from .llm import suggest_reply
+        with self.settings(GEMINI_API_KEY=""):
+            with self.assertRaises(RuntimeError):
+                suggest_reply("szkic", "Popraw: {tekst}")
