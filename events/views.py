@@ -6,10 +6,11 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 import logging
 from .classifier import MODEL_NAME, classify
-
+from .llm import suggest_reply
+from django.conf import settings
 
 from .forms import CommentForm, ReplyForm
-from .models import Comment, Event, Reply, Classification, Sentiment, LLMSuggestion
+from .models import Comment, Event, Reply, Classification, Sentiment, LLMSuggestion , PromptTemplate
 
 logger = logging.getLogger(__name__)
 def event_list(request):
@@ -99,7 +100,7 @@ def moderate_comment(request, pk, action):
     if action == "publish":
         comment.status = Comment.Status.VISIBLE
     elif action == "hide":
-        comment.status = "hidden"
+        comment.status = Comment.Status.HIDDEN
     else:
         return HttpResponseBadRequest("Nieznana akcja")
     comment.moderated_by = request.user
@@ -147,9 +148,7 @@ def publish_reply(request, pk):
     reply.save()
     return render(request,"events/reply_form.html",{"comment": reply.comment, "reply": reply})
 
-from .models import LLMSuggestion , PromptTemplate
-from .llm import suggest_reply
-from django.conf import settings
+
 
 @login_required
 @require_POST
@@ -170,7 +169,7 @@ def suggest_ai_reply(request, pk):
         )
     except Exception:
         logger.exception(reply.pk)
-        error = "Asystent AI jest chwilowo niedostępny. Spróbuj ponownie później."
+        error = "Asystent AI jest chwilowo niedostępny."
 
     return render(request, "events/ai_suggestion.html", {"reply": reply, "suggestion": suggestion, "error": error})
 
