@@ -1,6 +1,7 @@
 from django.contrib.auth.decorators import login_required
-from django.db.models import Prefetch, Q
+from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -13,6 +14,7 @@ from .forms import CommentForm, ReplyForm
 from .models import Comment, Event, Reply, Classification, Sentiment, LLMSuggestion , PromptTemplate
 
 logger = logging.getLogger(__name__)
+UNCERTAIN_CONFIDENCE = 0.7
 def event_list(request):
     """(WF-01)."""
     query = request.GET.get("q", "").strip()
@@ -75,9 +77,19 @@ def moderation_queue(request):
     comments = (
         Comment.objects.filter(status=status)
         .select_related("event", "classification")
-        .order_by("created_at")
         .prefetch_related(drafts)
     )
+    comments = comments.annotate(
+        effective_label=Coalesce("classification__final_label", "classification__ml_label"),
+        priority=Case(
+            When(effective_label="negative", then=Value(0)),
+            When(classification__isnull=True, then=Value(1)),
+            When(classification__final_label__isnull=True,
+                 classification__ml_confidence__lt=UNCERTAIN_CONFIDENCE, then=Value(1)),
+            default=Value(2),
+            output_field=IntegerField(),
+        ),
+    ).order_by("priority", "classification__ml_confidence", "created_at")
     sentiment = request.GET.get("sentiment", "")
     if sentiment:
         comments = comments.filter(
