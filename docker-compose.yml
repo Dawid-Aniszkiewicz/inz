@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: lizak
+      POSTGRES_USER: lizak
+      POSTGRES_PASSWORD: lizak
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lizak -d lizak"]
+      interval: 2s
+      retries: 15
+
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: lizak
+      POSTGRES_USER: lizak
+      POSTGRES_PASSWORD: lizak
+      POSTGRES_HOST: db
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - hfcache:/root/.cache/huggingface
+
+volumes:
+  pgdata:
+  hfcache:
