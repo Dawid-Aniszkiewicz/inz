@@ -96,6 +96,9 @@ def moderation_queue(request):
             Q(classification__final_label=sentiment)
             | Q(classification__final_label__isnull=True, classification__ml_label=sentiment)
         )
+    event_id = request.GET.get("event", "")
+    if event_id:
+        comments = comments.filter(event_id=event_id)
     return render(request, "events/moderation_queue.html", {
         "comments": comments,
         "status": status,
@@ -103,6 +106,8 @@ def moderation_queue(request):
         "sentiment": sentiment,
         "sentiments": Sentiment.choices,
         "form": ReplyForm(),
+        "event_id": event_id,
+        "events": Event.objects.order_by("-start_at"),
     })
 
 @login_required

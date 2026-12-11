@@ -23,6 +23,15 @@
             {% endfor %}
         </select>
     </div>
+    <div>
+        <label for="event" class="event">Wydarzenie</label>
+        <select id="event" name="event" class="form-select">
+            <option value="">Wszystkie</option>
+            {% for e in events %}
+                <option value="{{ e.pk }}" {% if e.pk|stringformat:"s" == event_id %}selected{% endif %}>{{ e.title }}</option>
+            {% endfor %}
+        </select>
+    </div>
     <button type="submit" class="btn btn-outline-primary">Filtruj</button>
 </form>
 
