@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import F, Q
 
 
 class Sentiment(models.TextChoices):
@@ -26,6 +27,13 @@ class Event(models.Model):
 
     def __str__(self):
         return self.title
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_at__isnull=True) | Q(end_at__gte=F("start_at")),
+                name="event_end_after_start",
+            )
+        ]
 
 
 class Comment(models.Model):
@@ -56,9 +64,16 @@ class Classification(models.Model):
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ml_confidence__gte=0, ml_confidence__lte=1),
+                name="confidence_between_0_and_1",
+            )
+        ]
+
     def __str__(self):
         return f"{self.comment.author_nick}: {self.comment.content[:30]}"
-
 
 class Reply(models.Model):
     class Status(models.TextChoices):

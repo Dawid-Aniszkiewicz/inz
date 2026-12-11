@@ -447,3 +447,24 @@ class LlmModuleTests(TestCase):
         with self.settings(GEMINI_API_KEY=""):
             with self.assertRaises(RuntimeError):
                 suggest_reply("szkic", "Popraw: {tekst}")
+
+from django.db import IntegrityError, transaction
+
+class ConstraintTests(TestCase):
+    def test_koniec_wydarzenia_przed_poczatkiem_odrzucony(self):
+        start = timezone.now()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Event.objects.create(title="Zle daty", start_at=start, end_at=start - timedelta(hours=1))
+        Event.objects.create(title="Bez konca", start_at=start)
+        Event.objects.create(title="Dobre daty", start_at=start, end_at=start + timedelta(hours=2))
+        self.assertEqual(Event.objects.count(), 2)
+
+    def test_pewnosc_poza_przedzialem_odrzucona(self):
+        event = Event.objects.create(title="Juwenalia", start_at=timezone.now())
+        comment = Comment.objects.create(event=event, author_nick="x", content="y")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Classification.objects.create(comment=comment, ml_label="positive", ml_confidence="1.500",
+                                          model_version="t")
+        Classification.objects.create(comment=comment, ml_label="positive", ml_confidence="1.000",
+                                      model_version="t")
+        self.assertEqual(Classification.objects.count(), 1)

@@ -12,9 +12,10 @@ from django.conf import settings
 
 from .forms import CommentForm, ReplyForm
 from .models import Comment, Event, Reply, Classification, Sentiment, LLMSuggestion , PromptTemplate
+from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
-UNCERTAIN_CONFIDENCE = 0.7
+UNCERTAIN_CONFIDENCE = COMMENT_RATE_LIMIT = 5
 def event_list(request):
     """(WF-01)."""
     query = request.GET.get("q", "").strip()
@@ -45,6 +46,14 @@ def event_detail(request, pk):
 @require_POST
 def add_comment(request, pk):
     event = get_object_or_404(Event, pk=pk, status=Event.Status.PUBLISHED)
+    ip = request.META.get("REMOTE_ADDR","")
+    key = f"comment_rate_{ip}"
+    cache.add(key, 0,timeout=60)
+    count = cache.incr(key)
+    if count > COMMENT_RATE_LIMIT:
+        return render(request, "events/comment_form.html", {
+            "event": event, "form": CommentForm(request.POST), "rate_error": True,
+        })
     form = CommentForm(request.POST)
     if form.is_valid():
         comment = form.save(commit=False)
