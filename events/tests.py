@@ -468,3 +468,86 @@ class ConstraintTests(TestCase):
         Classification.objects.create(comment=comment, ml_label="positive", ml_confidence="1.000",
                                       model_version="t")
         self.assertEqual(Classification.objects.count(), 1)
+
+class QueueOrderTests(TestCase):
+    def setUp(self):
+        self.moderator = get_user_model().objects.create_user(username="moderator", password="TajneHaslo123!")
+        start = timezone.now() + timedelta(days=7)
+        self.event = Event.objects.create(title="Juwenalia", status=Event.Status.PUBLISHED, start_at=start)
+        self.other_event = Event.objects.create(title="Koncert", status=Event.Status.PUBLISHED, start_at=start)
+        self.client.login(username="moderator", password="TajneHaslo123!")
+
+    def make(self, text, label=None, confidence=None, final=None, event=None):
+        comment = Comment.objects.create(event=event or self.event, author_nick="x", content=text)
+        if label:
+            Classification.objects.create(
+                comment=comment, ml_label=label, ml_confidence=confidence, model_version="test", final_label=final
+            )
+        return comment
+
+    def order(self, response):
+        return [c.content for c in response.context["comments"]]
+
+    def test_negatywne_i_niepewne_najpierw(self):
+        self.make("pewny pozytyw", "positive", "0.990")
+        self.make("niepewny neutralny", "neutral", "0.550")
+        self.make("negatyw", "negative", "0.950")
+        self.make("bez klasyfikacji")
+        self.make("pewny neutralny", "neutral", "0.950")
+        response = self.client.get(reverse("moderation_queue"))
+        order = self.order(response)
+        self.assertEqual(order[0], "negatyw")
+        self.assertEqual(set(order[1:3]), {"niepewny neutralny", "bez klasyfikacji"})
+        self.assertEqual(set(order[3:]), {"pewny pozytyw", "pewny neutralny"})
+
+    def test_korekta_moderatora_zmienia_kolejnosc(self):
+        self.make("model mowi negatyw, moderator neutral", "negative", "0.900", final="neutral")
+        self.make("pewny pozytyw", "positive", "0.990")
+        self.make("prawdziwy negatyw", "negative", "0.800")
+        order = self.order(self.client.get(reverse("moderation_queue")))
+        self.assertEqual(order[0], "prawdziwy negatyw")
+
+    def test_wsrod_negatywnych_najpierw_mniej_pewne(self):
+        self.make("negatyw pewny", "negative", "0.990")
+        self.make("negatyw niepewny", "negative", "0.600")
+        order = self.order(self.client.get(reverse("moderation_queue")))
+        self.assertEqual(order[:2], ["negatyw niepewny", "negatyw pewny"])
+
+    def test_filtr_po_wydarzeniu(self):
+        self.make("o juwenaliach")
+        self.make("o koncercie", event=self.other_event)
+        response = self.client.get(reverse("moderation_queue"), {"event": self.other_event.pk})
+        self.assertEqual(self.order(response), ["o koncercie"])
+        self.assertContains(response, f'value="{self.other_event.pk}" selected')
+        response = self.client.get(reverse("moderation_queue"), {"event": ""})
+        self.assertEqual(len(self.order(response)), 2)
+
+from django.core.cache import cache
+
+
+class RateLimitTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = patch("events.views.classify", return_value=("neutral", 0.9))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.event = Event.objects.create(
+            title="Juwenalia", status=Event.Status.PUBLISHED, start_at=timezone.now() + timedelta(days=7)
+        )
+        self.url = reverse("add_comment", args=[self.event.pk])
+
+    def test_szosty_komentarz_w_minucie_odrzucony(self):
+        for i in range(5):
+            response = self.client.post(self.url, {"author_nick": "Spamer", "content": f"wpis {i}"})
+            self.assertContains(response, "Dziękujemy")
+        response = self.client.post(self.url, {"author_nick": "Spamer", "content": "wpis 6"})
+        self.assertContains(response, "Za dużo komentarzy")
+        self.assertEqual(Comment.objects.count(), 5)
+
+    def test_limit_liczony_osobno_dla_kazdego_ip(self):
+        for i in range(5):
+            self.client.post(self.url, {"author_nick": "A", "content": f"a{i}"}, REMOTE_ADDR="10.0.0.1")
+        response = self.client.post(self.url, {"author_nick": "B", "content": "b"}, REMOTE_ADDR="10.0.0.2")
+        self.assertContains(response, "Dziękujemy")
+        self.assertEqual(Comment.objects.count(), 6)
